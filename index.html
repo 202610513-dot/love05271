@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>네온 점프 (Neon Jump)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #0f172a;
+            font-family: 'Pretendard', sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            touch-action: manipulation;
+        }
+        canvas {
+            background-color: #1e293b;
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
+            border-radius: 8px;
+            max-width: 100%;
+            max-height: 100%;
+        }
+        #ui-layer {
+            position: absolute;
+            pointer-events: none;
+            color: white;
+            text-align: center;
+            width: 100%;
+        }
+        .btn {
+            pointer-events: auto;
+            background: #3b82f6;
+            color: white;
+            padding: 12px 24px;
+            border-radius: 8px;
+            border: none;
+            cursor: pointer;
+            font-size: 1.2rem;
+            font-weight: bold;
+            transition: transform 0.1s;
+        }
+        .btn:active {
+            transform: scale(0.95);
+        }
+        #message-box {
+            display: none;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(15, 23, 42, 0.9);
+            padding: 2rem;
+            border-radius: 1rem;
+            border: 2px solid #3b82f6;
+            pointer-events: auto;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="ui-layer">
+        <div id="score-display" class="absolute top-5 left-5 text-2xl font-mono">Score: 0</div>
+        <div id="message-box">
+            <h1 id="msg-title" class="text-4xl font-bold mb-4">NEON JUMP</h1>
+            <p id="msg-desc" class="mb-6 text-slate-300">클릭하거나 스페이스바를 눌러 점프하세요!</p>
+            <button id="start-btn" class="btn">게임 시작</button>
+        </div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreDisplay = document.getElementById('score-display');
+        const messageBox = document.getElementById('message-box');
+        const msgTitle = document.getElementById('msg-title');
+        const msgDesc = document.getElementById('msg-desc');
+        const startBtn = document.getElementById('start-btn');
+
+        // 게임 설정
+        let canvasWidth = 800;
+        let canvasHeight = 400;
+        let score = 0;
+        let gameActive = false;
+        let animationId;
+
+        // 플레이어 설정
+        const player = {
+            x: 50,
+            y: 0,
+            size: 30,
+            color: '#3b82f6',
+            dy: 0,
+            jumpForce: 12,
+            gravity: 0.6,
+            grounded: false,
+            trail: []
+        };
+
+        // 장애물 설정
+        let obstacles = [];
+        let obstacleTimer = 0;
+        let gameSpeed = 5;
+
+        function init() {
+            resizeCanvas();
+            window.addEventListener('resize', resizeCanvas);
+            
+            // 입력 이벤트
+            window.addEventListener('keydown', (e) => {
+                if (e.code === 'Space') jump();
+            });
+            canvas.addEventListener('mousedown', jump);
+            canvas.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                jump();
+            }, { passive: false });
+
+            startBtn.addEventListener('click', startGame);
+            
+            // 초기 화면 표시
+            messageBox.style.display = 'block';
+        }
+
+        function resizeCanvas() {
+            const containerWidth = window.innerWidth * 0.9;
+            const containerHeight = window.innerHeight * 0.6;
+            
+            // 비율 유지 (2:1)
+            if (containerWidth / 2 < containerHeight) {
+                canvas.width = containerWidth;
+                canvas.height = containerWidth / 2;
+            } else {
+                canvas.height = containerHeight;
+                canvas.width = containerHeight * 2;
+            }
+            
+            canvasWidth = canvas.width;
+            canvasHeight = canvas.height;
+            player.y = canvasHeight - player.size;
+        }
+
+        function startGame() {
+            score = 0;
+            obstacles = [];
+            gameSpeed = 5;
+            player.y = canvasHeight - player.size;
+            player.dy = 0;
+            player.trail = [];
+            gameActive = true;
+            messageBox.style.display = 'none';
+            animate();
+        }
+
+        function jump() {
+            if (gameActive && player.grounded) {
+                player.dy = -player.jumpForce;
+                player.grounded = false;
+            } else if (!gameActive && messageBox.style.display === 'block') {
+                // 게임 오버 상태에서 클릭 시 재시작 가능하게 하려면 여기서 체크
+            }
+        }
+
+        function spawnObstacle() {
+            const size = 30 + Math.random() * 40;
+            obstacles.push({
+                x: canvasWidth,
+                y: canvasHeight - size,
+                width: 30,
+                height: size,
+                color: '#ef4444'
+            });
+        }
+
+        function update() {
+            // 플레이어 물리
+            player.dy += player.gravity;
+            player.y += player.dy;
+
+            if (player.y + player.size > canvasHeight) {
+                player.y = canvasHeight - player.size;
+                player.dy = 0;
+                player.grounded = true;
+            }
+
+            // 잔상 효과 데이터 저장
+            player.trail.push({x: player.x, y: player.y});
+            if (player.trail.length > 10) player.trail.shift();
+
+            // 장애물 이동 및 생성
+            obstacleTimer++;
+            if (obstacleTimer > Math.max(50, 100 - gameSpeed * 2)) {
+                spawnObstacle();
+                obstacleTimer = 0;
+            }
+
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                obstacles[i].x -= gameSpeed;
+
+                // 충돌 감지
+                if (
+                    player.x < obstacles[i].x + obstacles[i].width &&
+                    player.x + player.size > obstacles[i].x &&
+                    player.y < obstacles[i].y + obstacles[i].height &&
+                    player.y + player.size > obstacles[i].y
+                ) {
+                    gameOver();
+                }
+
+                // 화면 밖으로 나간 장애물 제거 및 점수 획득
+                if (obstacles[i].x + obstacles[i].width < 0) {
+                    obstacles.splice(i, 1);
+                    score++;
+                    scoreDisplay.innerText = `Score: ${score}`;
+                    if (score % 5 === 0) gameSpeed += 0.2; // 난이도 상승
+                }
+            }
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvasWidth, canvasHeight);
+
+            // 배경 가이드 라인
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(0, canvasHeight);
+            ctx.lineTo(canvasWidth, canvasHeight);
+            ctx.stroke();
+
+            // 플레이어 잔상
+            player.trail.forEach((t, index) => {
+                const opacity = index / player.trail.length;
+                ctx.fillStyle = `rgba(59, 130, 246, ${opacity * 0.5})`;
+                ctx.fillRect(t.x, t.y, player.size, player.size);
+            });
+
+            // 플레이어 그리기 (네온 효과)
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = player.color;
+            ctx.fillStyle = player.color;
+            ctx.fillRect(player.x, player.y, player.size, player.size);
+            
+            // 장애물 그리기
+            ctx.shadowBlur = 15;
+            obstacles.forEach(ob => {
+                ctx.shadowColor = ob.color;
+                ctx.fillStyle = ob.color;
+                ctx.fillRect(ob.x, ob.y, ob.width, ob.height);
+            });
+
+            ctx.shadowBlur = 0;
+        }
+
+        function gameOver() {
+            gameActive = false;
+            cancelAnimationFrame(animationId);
+            msgTitle.innerText = "GAME OVER";
+            msgDesc.innerText = `최종 점수: ${score}점`;
+            startBtn.innerText = "다시 시작";
+            messageBox.style.display = 'block';
+        }
+
+        function animate() {
+            if (!gameActive) return;
+            update();
+            draw();
+            animationId = requestAnimationFrame(animate);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
